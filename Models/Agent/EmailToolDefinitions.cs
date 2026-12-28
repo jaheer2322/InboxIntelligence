@@ -29,8 +29,12 @@ public static class EmailToolDefinitions
                     {
                         type = "string",
                         description =
-                            "The subject, topic, event, decision, or question " +
-                            "to find evidence about in email content."
+                            "A concise natural-language description of the subject or evidence " +
+                            "to find in email content. Do not generate PostgreSQL " +
+                            "syntax, field expressions, or pseudo-filters such as " +
+                            "user:me. Put sender or recipient filters in the " +
+                            "separate contact argument, and date filters in " +
+                            "startDate or endDate."
                     },
                     contact = new
                     {
