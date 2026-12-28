@@ -1,4 +1,4 @@
-﻿using InboxIntelligence.Data;
+using InboxIntelligence.Data;
 using InboxIntelligence.Models;
 using Microsoft.EntityFrameworkCore;
 using Pgvector;
@@ -8,7 +8,8 @@ namespace InboxIntelligence.Repositories
 {
     public class EmailRepository : IEmailRepository
     {
-        private readonly InboxIntelligenceDbContext _dbContext; 
+        private readonly InboxIntelligenceDbContext _dbContext;
+
         public EmailRepository(InboxIntelligenceDbContext dbContext)
         {
             _dbContext = dbContext;
@@ -17,16 +18,16 @@ namespace InboxIntelligence.Repositories
         public async Task<HashSet<string>> GetExistingMessageIdsAsync(IEnumerable<string> messageIds, CancellationToken cancellationToken = default)
         {
             var ids = messageIds
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .Distinct()
-            .ToList();
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct()
+                .ToList();
 
             if (ids.Count == 0)
                 return new HashSet<string>(StringComparer.Ordinal);
 
             var existingIds = await _dbContext.Emails
                 .AsNoTracking()
-                .Where(e => ids.Contains(e.ExternalMessageId)) //  similar to - WHERE ExternalMessageId IN (x, y, z);  
+                .Where(e => ids.Contains(e.ExternalMessageId))
                 .Select(e => e.ExternalMessageId)
                 .ToListAsync(cancellationToken);
 
@@ -37,7 +38,7 @@ namespace InboxIntelligence.Repositories
         {
             var emailList = emails.ToList();
 
-            if(emailList.Count == 0) { return; }
+            if (emailList.Count == 0) { return; }
 
             await _dbContext.Emails.AddRangeAsync(emailList, cancellationToken);
             await _dbContext.ContactEmails.AddRangeAsync(contactEmails, cancellationToken);
@@ -59,9 +60,9 @@ namespace InboxIntelligence.Repositories
         }
 
         public async Task<List<Email>> GetSimilarEmailsAsync(
-                                        float[] queryEmbedding, 
+                                        float[] queryEmbedding,
                                         string? contact,
-                                        DateTime? startDate, 
+                                        DateTime? startDate,
                                         DateTime? endDate,
                                         int topK,
                                         CancellationToken cancellationToken = default)
@@ -93,9 +94,13 @@ namespace InboxIntelligence.Repositories
                                         int topK,
                                         CancellationToken cancellationToken = default)
         {
-            var queryText = string.Join(
-                " | ",
-                userQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            if (string.IsNullOrWhiteSpace(userQuery))
+                return [];
+
+            // Gemini supplies ordinary natural-language text, not PostgreSQL tsquery
+            // syntax. WebSearchToTsQuery safely parses words, quoted phrases, OR,
+            // and negation without requiring the model to know PostgreSQL operators.
+            var searchText = userQuery.Trim();
 
             var query = _dbContext.Emails.AsNoTracking();
 
@@ -110,16 +115,15 @@ namespace InboxIntelligence.Repositories
             var keywordQuery = query
                                 .Where(e => EF.Functions
                                     .ToTsVector("english", e.Subject + " " + e.Body)
-                                    .Matches(EF.Functions.ToTsQuery("english", queryText)))
+                                    .Matches(EF.Functions.WebSearchToTsQuery("english", searchText)))
                                 .OrderByDescending(e => EF.Functions
                                     .ToTsVector("english", e.Subject + " " + e.Body)
-                                    .Rank(EF.Functions.ToTsQuery("english", queryText)))
+                                    .Rank(EF.Functions.WebSearchToTsQuery("english", searchText)))
                                 .Take(topK);
 
-            var results = await keywordQuery.ToListAsync(cancellationToken);
-
-            return results;
+            return await keywordQuery.ToListAsync(cancellationToken);
         }
+
         public async Task<List<Email>> GetConversationEmailsAsync(string conversationId, DateTime? startDate, DateTime? endDate, int limit, CancellationToken cancellationToken = default)
         {
             var query = _dbContext.Emails
